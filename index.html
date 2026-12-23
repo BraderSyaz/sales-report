@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sales Data Report</title>
+<!-- Library untuk baca & tulis fail Excel (perlu internet) -->
+<script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="wrap">
+  <h1>Sales Data Report</h1>
+
+  <div class="card">
+    <div class="banner">
+      <div class="icon">📊</div>
+      <div>
+        <h2>Upload your sales data</h2>
+        <p>Download the empty template and fill in one row per purchase: Full Name, Phone, Email (optional), Address, State,
+        Source, SKU Purchase and Date Purchase. Pick State and Source from their dropdowns (empty required cells turn red).
+        Unique ID, App Registered and Repeat are filled in by the system. A file with any incomplete row is rejected whole.
+        Uploading only adds new purchases; anything already saved is left as it is.</p>
+      </div>
+    </div>
+    <div class="actions">
+      <button id="btnTemplate">⬇ Download template</button>
+      <button id="btnUpload" class="primary">⬆ Upload .xlsx</button>
+      <input type="file" id="fileInput" accept=".xlsx" hidden>
+    </div>
+    <div id="msg" class="msg"></div>
+  </div>
+
+  <div class="stats">
+    <div class="stat"><span>Total Purchases</span><b id="sOrders">0</b></div>
+    <div class="stat"><span>Unique Customers</span><b id="sCustomers">0</b></div>
+    <div class="stat"><span>Repeat Customers</span><b id="sRepeat">0</b></div>
+    <div class="stat"><span>App Registered</span><b id="sApp">0</b></div>
+  </div>
+
+  <div class="card">
+    <div class="filters">
+      <input id="fSearch" type="search" placeholder="Search ID, name, phone, email, SKU...">
+      <select id="fSource"></select>
+      <select id="fState"></select>
+      <select id="fApp">
+        <option value="">App: All</option>
+        <option value="Yes">Registered</option>
+        <option value="No">Not registered</option>
+      </select>
+      <select id="fRepeat">
+        <option value="">Repeat: All</option>
+        <option value="repeat">Repeat only (2x+)</option>
+        <option value="new">One-time only</option>
+      </select>
+      <label>From <input id="fFrom" type="date"></label>
+      <label>To <input id="fTo" type="date"></label>
+      <button id="btnClear">Clear</button>
+      <button id="btnExport">Export report</button>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Unique ID</th><th>Full Name</th><th>Phone</th><th>Email</th><th>Address</th><th>State</th>
+            <th>Source</th><th>SKU Purchase</th><th>Date Purchase</th><th>App Registered</th><th>Repeat</th><th></th>
+          </tr>
+        </thead>
+        <tbody id="tbody"></tbody>
+      </table>
+    </div>
+    <div class="footer">
+      <span id="count"></span>
+      <button id="btnReset">Reset sample data</button>
+    </div>
+  </div>
+</div>
+
+<script src="script.js"></script>
+</body>
+</html>
