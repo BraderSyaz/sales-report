@@ -1,0 +1,19 @@
+/* Custom dropdown (lihat dropdown.js). --ctl-h = tinggi sama untuk dropdown, input dan button. */
+:root { --ctl-h:38px; --soft:#fbeef4; }
+.dd-native { display:none !important; }
+.dd { min-width:0; }
+
+.dd-button { display:flex; align-items:center; justify-content:space-between; gap:8px; width:100%; height:var(--ctl-h); padding:0 10px; font-weight:400; color:var(--text); text-align:left; }
+.dd-value { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+/* icon chevron */
+.dd-button::after { content:""; flex:none; width:7px; height:7px; margin:-4px 2px 0 0; border:solid var(--muted); border-width:0 1.5px 1.5px 0; transform:rotate(45deg); }
+.dd-button[aria-expanded="true"] { border-color:var(--brand); }
+.dd-button[aria-expanded="true"]::after { margin-top:3px; transform:rotate(-135deg); }
+.dd-button:focus-visible { outline:2px solid var(--brand); outline-offset:1px; }
+
+.dd-list { position:fixed; z-index:40; width:max-content; max-width:calc(100vw - 16px); overflow-y:auto; overscroll-behavior:contain; list-style:none; padding:6px; background:#fff; border:1px solid var(--border); border-radius:12px; box-shadow:0 8px 24px rgba(31,26,29,.12); font-size:13px; color:var(--text); text-align:left; }
+.dd-list[hidden] { display:none; }
+.dd-list li { display:flex; align-items:center; justify-content:space-between; gap:16px; padding:8px 10px; border-radius:8px; cursor:pointer; white-space:nowrap; }
+.dd-list li.active { background:var(--soft); }
+.dd-list li[aria-selected="true"] { background:var(--brand); color:#fff; }
+.dd-list li[aria-selected="true"]::after { content:"✓"; }

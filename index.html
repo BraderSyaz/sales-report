@@ -7,6 +7,8 @@
 <!-- Library untuk baca & tulis fail Excel (perlu internet) -->
 <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="layout.css">
+<link rel="stylesheet" href="dropdown.css">
 </head>
 <body>
 <div class="wrap">
@@ -17,13 +19,15 @@
       <div class="icon">📊</div>
       <div>
         <h2>Upload your sales data</h2>
-        <p>Download the empty template and fill in one row per purchase: Full Name, Phone, Email (optional), Address, State,
-        Source, SKU Purchase and Date Purchase. Pick State and Source from their dropdowns (empty required cells turn red).
-        Unique ID, App Registered and Repeat are filled in by the system. A file with any incomplete row is rejected whole.
-        Uploading only adds new purchases; anything already saved is left as it is.</p>
+        <p><b>Sales Report</b>: upload your order export (header in row 1) and pick its Source. <b>Founder Report</b>: upload the
+        team sales database, one record per phone. Only the needed columns are read (in any order); all other columns are ignored. Only the phone number is required; other fields may be empty, but a row with a
+        missing or invalid phone, or a wrongly formatted value, rejects the whole file. Empty cells never erase saved data.
+        Orders are matched by ORDER ID (without one: phone + SKU + date). Unique ID is matched by phone: OC = has a Completed
+        order or is labelled Customer, otherwise OP. Repeat counts Completed orders only. <b>App Users</b>: upload an .xlsx or .csv with a phone column to fill App Registered.</p>
       </div>
     </div>
     <div class="actions">
+      <button id="btnAdd">+ Add data</button>
       <button id="btnTemplate">⬇ Download template</button>
       <button id="btnUpload" class="primary">⬆ Upload .xlsx</button>
       <input type="file" id="fileInput" accept=".xlsx" hidden>
@@ -32,15 +36,27 @@
   </div>
 
   <div class="stats">
-    <div class="stat"><span>Total Purchases</span><b id="sOrders">0</b></div>
-    <div class="stat"><span>Unique Customers</span><b id="sCustomers">0</b></div>
+    <div class="stat"><span>Total Records</span><b id="sRecords">0</b></div>
+    <div class="stat"><span>Customers (OC)</span><b id="sCustomers">0</b></div>
+    <div class="stat"><span>Prospects (OP)</span><b id="sProspects">0</b></div>
     <div class="stat"><span>Repeat Customers</span><b id="sRepeat">0</b></div>
-    <div class="stat"><span>App Registered</span><b id="sApp">0</b></div>
+    <div class="stat"><span>App Registered</span><b id="sApp">-</b><small id="sAppInfo"></small></div>
   </div>
 
   <div class="card">
     <div class="filters">
-      <input id="fSearch" type="search" placeholder="Search ID, name, phone, email, SKU...">
+      <input id="fSearch" type="search" placeholder="Search ID, order, name, phone, SKU...">
+      <select id="fReport">
+        <option value="">Report: All</option>
+        <option value="Sales">Sales Report</option>
+        <option value="Founder">Founder Report</option>
+      </select>
+      <select id="fType">
+        <option value="">Type: All</option>
+        <option value="OC">Customer (OC)</option>
+        <option value="OP">Prospect (OP)</option>
+      </select>
+      <select id="fStatus"></select>
       <select id="fSource"></select>
       <select id="fState"></select>
       <select id="fApp">
@@ -62,8 +78,8 @@
       <table>
         <thead>
           <tr>
-            <th>Unique ID</th><th>Full Name</th><th>Phone</th><th>Email</th><th>Address</th><th>State</th>
-            <th>Source</th><th>SKU Purchase</th><th>Date Purchase</th><th>App Registered</th><th>Repeat</th><th></th>
+            <th>No</th><th>Unique ID</th><th>Full Name</th><th>Phone</th><th>Email</th><th>Address</th><th>State</th>
+            <th>Source</th><th>SKU Purchase</th><th>Date</th><th>Status</th><th>App Registered</th><th>Repeat</th><th></th>
           </tr>
         </thead>
         <tbody id="tbody"></tbody>
@@ -71,11 +87,33 @@
     </div>
     <div class="footer">
       <span id="count"></span>
+      <div class="pager">
+        <select id="pageSize" aria-label="Rows per page">
+          <option value="10">Show: 10</option>
+          <option value="30">Show: 30</option>
+          <option value="50">Show: 50</option>
+          <option value="100">Show: 100</option>
+        </select>
+        <button id="btnPrev">‹ Prev</button>
+        <span id="pageInfo"></span>
+        <button id="btnNext">Next ›</button>
+      </div>
       <button id="btnReset">Reset sample data</button>
     </div>
   </div>
 </div>
 
+<dialog id="reportDialog">
+  <form method="dialog">
+    <h2 id="dialogTitle">Choose report</h2>
+    <div class="choices" id="dialogChoices"></div>
+    <button value="">Cancel</button>
+  </form>
+</dialog>
+
+<script src="common.js"></script>
 <script src="script.js"></script>
+<script src="layout.js"></script>
+<script src="dropdown.js"></script>
 </body>
 </html>

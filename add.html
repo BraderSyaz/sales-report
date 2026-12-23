@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Add data - Sales Data Report</title>
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="layout.css">
+<link rel="stylesheet" href="add.css">
+<link rel="stylesheet" href="dropdown.css">
+</head>
+<body class="add-page">
+<div class="wrap">
+  <div class="page-head">
+    <button type="button" id="btnBack">← Back</button>
+    <h1 id="pageTitle">Add data</h1>
+  </div>
+
+  <form id="addForm" class="card form-card" novalidate>
+    <div id="addError" class="msg" role="alert"></div>
+    <p id="editInfo" class="edit-info" hidden></p>
+    <div class="fields">
+      <label id="reportField">Report Type
+        <select name="report">
+          <option value="">Select report type</option>
+          <option value="Sales">Sales Report</option>
+          <option value="Founder">Founder Report</option>
+        </select>
+      </label>
+      <label>Full Name <input name="name"></label>
+      <label>Phone (required) <input name="phone" type="tel" placeholder="0123456789"></label>
+      <label data-for="Sales">Email <input name="email" type="email"></label>
+      <label data-for="Founder">Label <select name="label"></select></label>
+      <label class="wide" data-for="Sales">Address <textarea name="address" rows="2"></textarea></label>
+      <label data-for="Sales">State <select name="state"></select></label>
+      <label data-for="Sales">Source <select name="source"></select></label>
+      <label data-for="Sales">SKU Purchase <input name="sku" placeholder="OPTC, OHSG"></label>
+      <label><span id="dateLabel">Order Date</span> <input name="date" type="date"></label>
+      <label data-for="Sales">Order ID <input name="orderId"></label>
+      <label data-for="Sales">Order Status <select name="orderStatus"></select></label>
+      <label data-for="Founder">Status <input name="founderStatus"></label>
+    </div>
+    <div class="buttons">
+      <button type="button" id="btnCancel">Cancel</button>
+      <button type="submit" class="primary">Save</button>
+    </div>
+  </form>
+</div>
+
+<script src="common.js"></script>
+<script src="add.js"></script>
+<script src="layout.js"></script>
+<script src="dropdown.js"></script>
+</body>
+</html>

@@ -1,0 +1,134 @@
+// Form key in manual (add.html). Data dan validation datang dari common.js.
+const form = $("addForm");
+const fields = form.elements;
+const choices = (label, list) => `<option value="">Select ${label}</option>` + list.map(v => `<option>${v}</option>`).join("");
+fields.state.innerHTML = choices("state", STATES);
+fields.source.innerHTML = choices("source", SOURCES);
+fields.orderStatus.innerHTML = choices("order status", ORDER_STATUSES);
+fields.label.innerHTML = choices("label", LABELS);
+
+// Edit mode: add.html?no=3
+const editNo = Number(new URLSearchParams(location.search).get("no"));
+const editing = editNo ? data.records.find(r => r.no === editNo) : null;
+if (editNo && !editing) location.replace("index.html");   // rekod dah tiada
+
+// Tunjuk field ikut report yang dipilih (belum pilih = field Sales)
+function showFields() {
+  const report = fields.report.value || "Sales";
+  form.querySelectorAll("[data-for]").forEach(el => el.hidden = el.dataset.for !== report);
+  $("dateLabel").textContent = report === "Sales" ? "Order Date" : "Date";
+  if (!editing) return;
+  // edit: semua field yang boleh diubah ditunjuk; report, Label dan Order ID tak boleh diubah
+  form.querySelectorAll("[data-for='Sales']").forEach(el => el.hidden = false);
+  $("reportField").hidden = true;
+  fields.label.closest("label").hidden = true;
+  fields.orderId.closest("label").hidden = true;
+  fields.orderStatus.closest("label").hidden = report !== "Sales";
+  $("dateLabel").textContent = "Date";
+}
+
+const EDITABLE = ["name", "phone", "email", "address", "state", "source", "sku", "date"];
+const statusField = () => fields[fields.report.value === "Founder" ? "founderStatus" : "orderStatus"];
+if (editing) {
+  document.title = "Edit data - Sales Data Report";
+  $("pageTitle").textContent = "Edit data";
+  fields.report.value = editing.report;
+  // status dari Excel mungkin tiada dalam senarai
+  if (editing.status && !ORDER_STATUSES.includes(editing.status)) fields.orderStatus.add(new Option(editing.status));
+  EDITABLE.forEach(k => fields[k].value = editing[k] || "");
+  statusField().value = editing.status || "";
+  $("editInfo").hidden = false;
+  $("editInfo").innerHTML = `No <b>${editing.no}</b> · Unique ID <b>${esc(editing.id)}</b> · ${esc(editing.report)} Report`;
+}
+fields.report.addEventListener("change", showFields);
+window.addEventListener("pageshow", showFields);
+showFields();
+
+// Gambaran form asal, untuk tahu ada perubahan atau tak
+const values = () => Object.fromEntries([...fields].filter(f => f.name).map(f => [f.name, f.value]));
+const initial = values();
+const isDirty = () => fields.date.validity.badInput || Object.entries(values()).some(([k, v]) => v !== initial[k]);
+let leaving = false;
+function goToList() { leaving = true; location.href = "index.html"; }
+// menu sidebar, butang Back browser, tutup tab
+window.addEventListener("beforeunload", e => { if (!leaving && isDirty()) e.preventDefault(); });
+window.addEventListener("pageshow", () => leaving = false);
+
+function showError(list) {
+  $("addError").className = "msg err";
+  $("addError").innerHTML = list.map(esc).join("<br>");
+  window.scrollTo(0, 0);
+}
+
+const NAMES = { orderId:"Order ID", status:"Status", date:"Date", name:"Full Name", phone:"Phone",
+  address:"Address", state:"State", sku:"SKU Purchase", label:"Label" };
+
+// Simpan perubahan pada rekod yang sama (tak buat rekod baru)
+function saveEdit() {
+  const now = values();
+  const statusName = statusField().name;
+  const changed = [...EDITABLE, statusName].filter(k => now[k].trim() !== initial[k]);
+  const r = Object.fromEntries(EDITABLE.map(k => [k, now[k].trim()]));
+  r.status = now[statusName].trim();
+  const bad = validateRecord(r, editing.report, NAMES);
+  if (bad.length) return showError(bad);
+
+  data = load();   // data terkini, kalau tab lain dah ubah
+  const rec = data.records.find(x => x.no === editing.no);
+  if (!rec) return showError(["This record was deleted. Nothing was saved."]);
+  if (!changed.length) return goToList();
+
+  if (r.phone !== rec.phone) {
+    const others = data.records.filter(x => x.phone === r.phone && x.no !== rec.no);
+    const founder = rec.report === "Founder" && others.find(x => x.report === "Founder");
+    if (founder) return showError([`Phone ${r.phone} already has a Founder record (No ${founder.no}). One phone can only have one Founder record.`]);
+    if (others.length && !confirm(`Phone ${r.phone} already belongs to ${others[0].id} (${others.length} record(s)). This record will use that Unique ID. Continue?`)) return;
+  }
+  // hanya field yang user ubah ditulis
+  changed.forEach(k => { const key = k === statusName ? "status" : k; rec[key] = r[key]; });
+  assignIds(data);
+  if (!commit()) return showError([SAVE_FAILED]);
+  try { sessionStorage.setItem(FLASH_KEY, JSON.stringify({ no:rec.no, edited:true })); } catch (err) {}
+  goToList();
+}
+
+form.onsubmit = e => {
+  e.preventDefault();   // kekal di page ni kalau ada yang salah
+  const report = fields.report.value;
+  if (!report) return showError(["Report Type is empty"]);
+  // tarikh separuh taip dibaca sebagai kosong, jadi kena tangkap di sini
+  if (fields.date.validity.badInput) return showError(["Date is not a complete date"]);
+  if (editing) return saveEdit();
+
+  const value = name => fields[name].value.trim();
+  const keys = report === "Sales"
+    ? ["name", "phone", "email", "address", "state", "source", "sku", "date", "orderId"]
+    : ["name", "phone", "label", "date"];
+  const r = Object.fromEntries(keys.map(k => [k, value(k)]));
+  r.status = value(report === "Sales" ? "orderStatus" : "founderStatus");
+
+  const bad = validateRecord(r, report, NAMES);
+  if (bad.length) return showError(bad);
+
+  data = load();   // data terkini, kalau tab lain dah ubah
+  const old = findRecord(data, r, report);
+  if (old) {
+    const what = report === "Sales" ? `this order (No ${old.no})` : `this phone's Founder record (No ${old.no})`;
+    const changes = changesFor(old, r, report);
+    if (!changes.length) return showError([`Already saved: ${what}. Nothing was changed.`]);
+    const list = changes.map(f => NAMES[f] || f[0].toUpperCase() + f.slice(1)).join(", ");
+    if (!confirm(`Already saved: ${what}. Update it? Fields to change: ${list}`)) return;
+  }
+  const result = addRecords(data, [r], report);
+  if (!commit()) return showError([SAVE_FAILED]);
+  try { sessionStorage.setItem(FLASH_KEY, JSON.stringify({ no:result.lastNo, updated:!!result.updated })); } catch (err) {}
+  goToList();
+};
+
+// Back dan Cancel: tanya dulu kalau ada perubahan yang belum save
+function leave() {
+  if (isDirty() && !confirm("You have unsaved changes. Leave without saving?")) return;
+  goToList();
+}
+$("btnBack").onclick = leave;
+$("btnCancel").onclick = leave;
