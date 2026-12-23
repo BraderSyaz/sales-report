@@ -16,7 +16,7 @@ function recheckApp() { appAsked = null; render(); }
 // ===== Auto detect: App Registered & Repeat =====
 function withSystemFields() {
   const times = {};
-  data.records.forEach(r => { if (isCompleted(r)) times[r.id] = (times[r.id] || 0) + 1; });   // order Completed sahaja
+  data.records.forEach(r => { if (!r.dupOf && isCompleted(r)) times[r.id] = (times[r.id] || 0) + 1; });   // order Completed sahaja
   return data.records.map(r => ({ ...r, type: r.id.slice(0, 2), app: appInfo ? (appInfo.registered.has(r.phone) ? "Yes" : "No") : "", repeat: times[r.id] || 0 }));
 }
 
@@ -25,7 +25,9 @@ function filtered() {
   const source = $("fSource").value, state = $("fState").value, app = $("fApp").value;
   const repeat = $("fRepeat").value, from = $("fFrom").value, to = $("fTo").value;
   const report = $("fReport").value, type = $("fType").value, status = $("fStatus").value.toLowerCase();
+  const dup = $("fDup").value;
   return withSystemFields().filter(r =>
+    (!dup || (dup === "only") === !!r.dupOf) &&
     (!report || r.report === report) &&
     (!type || r.type === type) &&
     (!status || r.status.toLowerCase() === status) &&
@@ -68,7 +70,7 @@ function render() {
   $("tbody").innerHTML = rows.length ? rows.slice(start, start + size).map(r => `
     <tr data-no="${r.no}" tabindex="0" title="Click to edit">
       <td>${r.no}</td>
-      <td><b>${esc(r.id)}</b></td>
+      <td><b>${esc(r.id)}</b>${r.dupOf ? ` <span class="badge dup" title="Duplicate of No ${r.dupOf}">Duplicate</span>` : ""}</td>
       <td>${text(r.name)}</td>
       <td><a class="wa" href="${esc(waLink(r.phone))}" target="_blank" rel="noopener" title="Chat on WhatsApp">${esc(r.phone)}</a></td>
       <td>${text(r.email)}</td>
@@ -84,7 +86,7 @@ function render() {
     </tr>`).join("") : `<tr><td colspan="14" class="empty">No records found</td></tr>`;
 
   // Kad ringkasan ikut filter yang dipilih (semua page)
-  const unique = [...new Map(rows.map(r => [r.id, r])).values()];
+  const unique = [...new Map(rows.filter(r => !r.dupOf).map(r => [r.id, r])).values()];   // duplicate tak dikira
   $("sRecords").textContent = rows.length;
   $("sCustomers").textContent = unique.filter(r => r.type === "OC").length;
   $("sProspects").textContent = unique.filter(r => r.type === "OP").length;
@@ -94,7 +96,10 @@ function render() {
   $("count").textContent = rows.length
     ? `Showing ${start + 1}-${Math.min(start + size, rows.length)} of ${rows.length} records (${data.records.length} total)`
     : `Showing 0 of ${data.records.length} records`;
-  $("pageInfo").textContent = `Page ${page} of ${pages}`;
+  const pageSelect = $("pageSelect");
+  if (pageSelect.options.length !== pages) pageSelect.replaceChildren(...Array.from({ length:pages }, (_, i) => new Option(i + 1)));
+  pageSelect.value = page;
+  $("pageInfo").textContent = `of ${pages}`;
   $("btnPrev").disabled = page <= 1;
   $("btnNext").disabled = page >= pages;
 }
@@ -141,7 +146,7 @@ async function downloadTemplate(report) {
     const column = ws.getColumn(i + 1), letter = column.letter;
     // teks, supaya 0 depan phone dan ORDER ID panjang tak rosak
     if (["orderId", "phone", "date"].includes(col.key)) column.numFmt = "@";
-    const list = col.key === "label" ? LABELS : col.key === "state" ? STATES : null;
+    const list = col.key === "label" ? [...LABELS, ...SKIP_LABELS] : col.key === "state" ? STATES : null;
     if (list) {
       for (let row = first; row <= last; row++) {
         ws.getCell(letter + row).dataValidation = {
@@ -192,29 +197,35 @@ function readRow(row, header, columns) {
 }
 const titles = columns => Object.fromEntries(columns.map(c => [c.key, c.title]));
 
+// Kira baris yang dilangkau / field yang dikosongkan, ikut sebab
+const count = (tally, reason) => tally[reason] = (tally[reason] || 0) + 1;
+const listTally = tally => Object.entries(tally).map(([reason, n]) => `${reason}: ${n}`).join(", ");
+const PHONE_REASONS = { empty:"no phone", invalid:"invalid phone" };
+const FIELD_NAMES = { date:"Date", state:"State", email:"Email", sku:"SKU", orderId:"Order ID" };
+
 function parseSales(wb, source) {
   const ws = wb.worksheets[0];
   const header = headerMap(ws.getRow(1));
   const missing = SALES_COLUMNS.filter(c => c.required && !header[c.title]).map(c => c.title);
   if (missing.length) return { fatal:`Missing column(s) in row 1: ${missing.join(", ")}` };
 
-  const names = titles(SALES_COLUMNS);
-  const incoming = [], errors = [];
+  const incoming = [], skipped = {}, blanked = {};
   ws.eachRow((row, n) => {
     if (n === 1) return;
     const { r, value } = readRow(row, header, SALES_COLUMNS);
-    if (Object.values(r).every(v => !v)) return;   // skip row kosong
+    if (Object.values(r).every(v => !v)) return;   // row kosong diabaikan
 
     r.sku = skuFrom(r.product);
-    const bad = validateRecord(r, "Sales", names);
-    if (r.product && !r.sku) bad.push('no product code found in QUANTITY X PRODUCT (expected like "1x CODE ...")');
-    // nombor terlalu panjang dah hilang digit dalam Excel
-    if (typeof value.orderId === "number" && !Number.isSafeInteger(value.orderId)) bad.push("ORDER ID must be stored as text");
+    const check = validateRecord(r);
+    if (check.error) return count(skipped, PHONE_REASONS[check.error]);
+    if (r.product && !r.sku) check.blanked.push("sku");   // tiada kod macam "1x CODE"
+    // nombor terlalu panjang dah hilang digit dalam Excel, jadi ORDER ID tu tak boleh dipercayai
+    if (typeof value.orderId === "number" && !Number.isSafeInteger(value.orderId)) { r.orderId = ""; check.blanked.push("orderId"); }
+    check.blanked.forEach(k => count(blanked, FIELD_NAMES[k]));
     r.source = source;
-    if (bad.length) errors.push(`Row ${n}: ${bad.join(", ")}`);
-    else incoming.push(r);
+    incoming.push(r);
   });
-  return { incoming, errors, notes:[] };
+  return { incoming, skipped, blanked, notes:[] };
 }
 
 const MONTHS = { jan:1, feb:2, mac:3, mar:3, apr:4, mei:5, may:5, jun:6, jul:7, ogo:8, aug:8, sep:9, okt:10, oct:10, nov:11, dis:12, dec:12 };
@@ -241,114 +252,46 @@ function parseFounder(wb) {
   const { ws, headerRow } = found[0];
   const header = headerMap(ws.getRow(headerRow));
 
-  const names = titles(FOUNDER_COLUMNS);
-  const byPhone = new Map(), errors = [], badDates = [];
-  let merged = 0;
+  const skipped = {}, blanked = {};
+  const incoming = [];
   ws.eachRow((row, n) => {
     if (n <= headerRow) return;
     const { r, value } = readRow(row, header, [...FOUNDER_COLUMNS, ...DATE_PARTS]);
     // row yang cuma ada nombor / tarikh dikira kosong
     if (["name", "phone", "label", "status"].every(k => !r[k])) return;
 
+    const excluded = SKIP_LABELS.find(l => l.toLowerCase() === r.label.toLowerCase());
+    if (excluded) return count(skipped, excluded);
     const date = founderDate(r, value);
-    if (date === null) badDates.push(n);
     r.date = date || "";
-    const bad = validateRecord(r, "Founder", names);
-    if (bad.length) return errors.push(`Row ${n}: ${bad.join(", ")}`);
-    const earlier = byPhone.get(r.phone);
-    if (!earlier) return byPhone.set(r.phone, r);
-    merged++;
-    // baris kemudian menang, tapi cell kosong tak padam; Customer kekal Customer
-    const customer = earlier.label === "Customer" || r.label === "Customer";
-    Object.entries(r).forEach(([k, v]) => { if (v) earlier[k] = v; });
-    if (customer) earlier.label = "Customer";
+    const check = validateRecord(r);
+    if (check.error) return count(skipped, PHONE_REASONS[check.error]);
+    if (date === null) check.blanked.push("date");
+    check.blanked.forEach(k => count(blanked, FIELD_NAMES[k]));
+    incoming.push(r);
   });
 
-  const notes = [];
-  if (merged) notes.push(`${merged} row(s) had a repeated phone and were combined (later values are used).`);
-  if (badDates.length) notes.push(`Date could not be read, left empty, in row(s): ${badDates.slice(0, 30).join(", ")}${badDates.length > 30 ? ", ..." : ""}.`);
-  if (found.length > 1) notes.push(`Only sheet "${ws.name}" was read.`);
-  return { incoming:[...byPhone.values()], errors, notes, merged };
+  const notes = found.length > 1 ? [`Only sheet "${ws.name}" was read.`] : [];
+  return { incoming, skipped, blanked, notes };
 }
 
 async function uploadFile(file, report, source) {
   const wb = new ExcelJS.Workbook();
   await wb.xlsx.load(await file.arrayBuffer());
-  const { fatal, incoming, errors, notes, merged = 0 } = report === "Sales" ? parseSales(wb, source) : parseFounder(wb);
+  const { fatal, incoming, skipped, blanked, notes } = report === "Sales" ? parseSales(wb, source) : parseFounder(wb);
 
   if (fatal) return message("err", `Upload rejected. ${esc(fatal)}.`);
-  const summary = (added, updated, duplicate, rejected) =>
-    `${report} Report: ${added} added, ${updated} updated, ${duplicate} duplicate, ${rejected} rejected.`;
-  if (errors.length) {
-    const more = errors.length > 100 ? `<br>... and ${errors.length - 100} more row(s).` : "";
-    return message("err", `<b>Upload rejected, nothing was saved.</b><br>${summary(0, 0, 0, errors.length)}<br>` + errors.slice(0, 100).map(esc).join("<br>") + more);
-  }
-  if (!incoming.length) return message("err", "The file has no data rows.");
+  const skippedTotal = Object.values(skipped).reduce((sum, n) => sum + n, 0);
+  if (!incoming.length && !skippedTotal) return message("err", "The file has no data rows.");
 
   data = load();
   const result = addRecords(data, incoming, report);
   if (!commit()) { render(); return message("err", SAVE_FAILED); }
   render();
-  message("ok", [`✓ ${summary(result.added, result.updated, result.unchanged + merged, 0)}`, ...notes].map(esc).join("<br>"));
-}
-
-// ===== Upload senarai App Users (.xlsx / .csv): nombor phone sahaja disimpan =====
-function parseCsv(text) {
-  text = text.replace(/^\uFEFF/, "");
-  const first = text.split(/\r?\n/, 1)[0];
-  const delimiter = [",", ";", "\t"].sort((a, b) => first.split(b).length - first.split(a).length)[0];
-  const rows = [[]];
-  let cell = "", quoted = false;
-  for (let i = 0; i < text.length; i++) {
-    const ch = text[i];
-    if (quoted) {
-      if (ch !== '"') cell += ch;
-      else if (text[i + 1] === '"') { cell += '"'; i++; }
-      else quoted = false;
-    } else if (ch === '"' && !cell) quoted = true;
-    else if (ch === delimiter) { rows.at(-1).push(cell.trim()); cell = ""; }
-    else if (ch === "\n") { rows.at(-1).push(cell.trim()); cell = ""; rows.push([]); }
-    else if (ch !== "\r") cell += ch;
-  }
-  rows.at(-1).push(cell.trim());
-  return rows;
-}
-
-async function readRows(file) {
-  if (/\.csv$/i.test(file.name)) return parseCsv(await file.text());
-  const wb = new ExcelJS.Workbook();
-  await wb.xlsx.load(await file.arrayBuffer());
-  const rows = [];
-  wb.worksheets[0].eachRow(row => {
-    const cells = [];
-    row.eachCell((c, n) => cells[n - 1] = cellText(c.value));
-    rows.push(cells);
-  });
-  return rows;
-}
-
-// Cari header yang ada "phone"; kalau lebih satu, ambil column yang paling banyak nombor sah
-function findPhoneColumn(rows) {
-  let best = null;
-  rows.slice(0, 20).forEach((row, headerRow) => row.forEach((title, col) => {
-    if (!/phone/i.test(title || "")) return;
-    const values = rows.slice(headerRow + 1).map(r => r[col] || "").filter(Boolean);
-    const phones = values.filter(v => !/\*|e\+/i.test(v)).map(cleanPhone).filter(isPhoneLength);
-    if (!best || phones.length > best.phones.length) best = { title, phones, total:values.length };
-  }));
-  return best;
-}
-
-async function uploadAppUsers(file) {
-  const found = findPhoneColumn(await readRows(file));
-  if (!found) return message("err", 'Upload rejected. No column header containing "phone" was found. The old list is kept.');
-  if (!found.phones.length) return message("err", `Upload rejected. No valid phone number in column "${esc(found.title)}". The old list is kept.`);
-  const phones = [...new Set(found.phones)];
-  try { localStorage.setItem(APP_KEY, JSON.stringify({ phones, uploadedAt:new Date().toISOString() })); }
-  catch (e) { return message("err", "Could not save: browser storage is full or blocked. The old list is kept."); }
-  recheckApp();
-  const invalid = found.total - found.phones.length, repeated = found.phones.length - phones.length;
-  message("ok", esc(`✓ App Users: ${phones.length} phone number(s) read from column "${found.title}" (${repeated} duplicate, ${invalid} invalid skipped). The old list was replaced.`));
+  const lines = [`✓ ${report} Report: ${result.added} added, ${result.updated} updated, ${result.duplicate} duplicate (added and marked), ${skippedTotal} skipped.`];
+  if (skippedTotal) lines.push(`Skipped: ${listTally(skipped)}.`);
+  if (Object.keys(blanked).length) lines.push(`Left empty (wrong format): ${listTally(blanked)}.`);
+  message("ok", [...lines, ...notes].map(esc).join("<br>"));
 }
 
 // ===== Export report (ikut filter, semua page) =====
@@ -357,14 +300,14 @@ async function exportReport() {
   const wb = new ExcelJS.Workbook();
   const ws = wb.addWorksheet("Report");
   ws.columns = [
-    ["No", "no", 8], ["Unique ID", "id", 14], ["Report", "report", 12], ["Order ID", "orderId", 22],
+    ["No", "no", 8], ["Unique ID", "id", 14], ["Duplicate", "duplicate", 11], ["Report", "report", 12], ["Order ID", "orderId", 22],
     ["Full Name", "name", 28], ["Phone", "phone", 16], ["Email", "email", 28], ["Address", "address", 40],
     ["State", "state", 18], ["Source", "source", 12], ["SKU Purchase", "sku", 18], ["Date", "date", 14],
     ["Status", "status", 16], ["Label", "label", 12],
     ["App Registered", "app", 16], ["Repeat", "repeat", 10]
   ].map(([header, key, width]) => ({ header, key, width }));
   styleHeader(ws);
-  filtered().forEach(r => ws.addRow({ ...r, date:showDate(r.date), app:r.app || "-", repeat:showRepeat(r) }));
+  filtered().forEach(r => ws.addRow({ ...r, date:showDate(r.date), app:r.app || "-", repeat:showRepeat(r), duplicate:r.dupOf ? "Yes" : "No" }));
   await downloadWorkbook(wb, "sales-report.xlsx");
 }
 
@@ -395,28 +338,25 @@ $("btnTemplate").onclick = async () => {
 };
 $("btnExport").onclick = needExcel(exportReport);
 $("btnUpload").onclick = async () => {
-  uploadReport = await choose("What do you want to upload?", [["Sales", "Sales Report"], ["Founder", "Founder Report"], ["App", "App Users"]]);
+  uploadReport = await choose("What do you want to upload?", [["Sales", "Sales Report"], ["Founder", "Founder Report"]]);
   if (!uploadReport) return;
   uploadSource = "";
   if (uploadReport === "Sales") {
     uploadSource = await choose("Which source is this file from?", SOURCES.map(s => [s, s]));
     if (!uploadSource) return;
   }
-  $("fileInput").accept = uploadReport === "App" ? ".xlsx,.csv" : ".xlsx";
   $("fileInput").click();
 };
 $("fileInput").onchange = async e => {
   const file = e.target.files[0];
   if (!file) return;
   try {
-    if (uploadReport !== "App") await needExcel(() => uploadFile(file, uploadReport, uploadSource))();
-    else if (/\.csv$/i.test(file.name)) await uploadAppUsers(file);   // CSV tak perlukan ExcelJS
-    else await needExcel(() => uploadAppUsers(file))();
+    await needExcel(() => uploadFile(file, uploadReport, uploadSource))();
   }
   catch (err) { message("err", "Could not read this file. Make sure it is a valid file."); }
   e.target.value = "";
 };
-const FILTERS = ["fSearch","fReport","fType","fStatus","fSource","fState","fApp","fRepeat","fFrom","fTo"];
+const FILTERS = ["fSearch","fReport","fType","fStatus","fSource","fState","fApp","fRepeat","fDup","fFrom","fTo"];
 FILTERS.forEach(id => $(id).oninput = () => { page = 1; render(); });
 $("btnClear").onclick = () => {
   FILTERS.forEach(id => $(id).value = "");
@@ -425,6 +365,7 @@ $("btnClear").onclick = () => {
 };
 const goToPage = n => { page = n; render(); document.querySelector(".table-wrap").scrollIntoView({ block:"nearest" }); };
 $("btnPrev").onclick = () => goToPage(page - 1);
+$("pageSelect").oninput = () => goToPage(Number($("pageSelect").value));
 $("btnNext").onclick = () => goToPage(page + 1);
 // Klik / Enter pada baris buka page edit. Link WhatsApp dan butang ✕ tak termasuk.
 function openRecord(no) {
@@ -442,8 +383,7 @@ $("tbody").onclick = e => {
   const btn = e.target.closest(".del");
   if (btn && confirm("Delete this record?")) {
     data = load();
-    data.records = data.records.filter(r => r.no !== Number(btn.dataset.no));
-    assignIds(data);
+    removeRecord(data, Number(btn.dataset.no));
     if (!commit()) message("err", SAVE_FAILED);
     render();
   }
@@ -492,7 +432,7 @@ function showAdded() {
   const index = filtered().findIndex(r => r.no === rec.no);
   // rekod baru: pergi ke page dia. Rekod diedit: kekal di page yang user tinggalkan.
   if (!flash.edited && index >= 0) { page = Math.floor(index / pageSize()) + 1; render(); }
-  const action = flash.edited ? "updated" : `${flash.updated ? "updated in" : "added to"} ${rec.report} Report`;
+  const action = flash.edited ? "updated" : `${flash.updated ? "updated in" : "added to"} ${rec.report} Report` + (rec.dupOf ? ` and marked Duplicate of No ${rec.dupOf}` : "");
   const hidden = index < 0 ? " It is hidden by the current filters." : "";
   message("ok", `✓ Record No ${rec.no} (${esc(rec.id)}) ${action}.${hidden}`);
 }

@@ -20,10 +20,11 @@
       <div>
         <h2>Upload your sales data</h2>
         <p><b>Sales Report</b>: upload your order export (header in row 1) and pick its Source. <b>Founder Report</b>: upload the
-        team sales database, one record per phone. Only the needed columns are read (in any order); all other columns are ignored. Only the phone number is required; other fields may be empty, but a row with a
-        missing or invalid phone, or a wrongly formatted value, rejects the whole file. Empty cells never erase saved data.
-        Orders are matched by ORDER ID (without one: phone + SKU + date). Unique ID is matched by phone: OC = has a Completed
-        order or is labelled Customer, otherwise OP. Repeat counts Completed orders only. <b>App Users</b>: upload an .xlsx or .csv with a phone column to fill App Registered.</p>
+        team sales database, one record per phone. Only the needed columns are read. Only the phone number matters: a row with
+        no or invalid phone is skipped, and any other wrongly formatted value is left empty. A file is rejected only if it has
+        no phone column or cannot be read. Founder LABEL "No.Include" and "Block" are skipped. Unique ID is matched by phone:
+        OC = has a Completed order or is labelled Customer (and stays OC on Founder uploads), otherwise OP. Orders are matched
+        by ORDER ID (without one: phone + SKU + date); a row with nothing new is still added but marked Duplicate and not counted; empty cells never erase saved data. Repeat counts Completed orders only.</p>
       </div>
     </div>
     <div class="actions">
@@ -69,6 +70,11 @@
         <option value="repeat">Repeat only (2x+)</option>
         <option value="new">One-time only</option>
       </select>
+      <select id="fDup">
+        <option value="">Duplicate: All</option>
+        <option value="only">Duplicate only</option>
+        <option value="none">No duplicates</option>
+      </select>
       <label>From <input id="fFrom" type="date"></label>
       <label>To <input id="fTo" type="date"></label>
       <button id="btnClear">Clear</button>
@@ -95,6 +101,8 @@
           <option value="100">Show: 100</option>
         </select>
         <button id="btnPrev">‹ Prev</button>
+        <span>Page</span>
+        <select id="pageSelect" aria-label="Page number"></select>
         <span id="pageInfo"></span>
         <button id="btnNext">Next ›</button>
       </div>

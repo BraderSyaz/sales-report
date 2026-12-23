@@ -28,6 +28,7 @@
   .filters > input, .filters label input, .filters > button { height:var(--ctl-h); }
   .filters label input { flex:1; min-width:0; }
   .filters > button { padding:0 8px; white-space:nowrap; }
+  .filters > #fSearch { grid-column:1/-1; }   /* search satu baris, 8 dropdown jadi 2 baris penuh */
   @container (max-width:899px) { .filters > * { grid-column:span 6; } }
   @container (max-width:599px) { .filters > label { grid-column:1/-1; } }
   input, select { font:inherit; font-size:13px; padding:8px 10px; border:1px solid var(--border); border-radius:9px; background:#fff; }
@@ -41,12 +42,14 @@
   .yes { background:#e9f7ee; color:#17663a; }
   .no { background:#f1eef0; color:var(--muted); }
   .rep { background:var(--brand); color:#fff; }
+  .dup { background:#ffedd5; color:#c2410c; }
   .del { padding:3px 9px; color:#9d1c1c; }
   .empty { text-align:center; color:var(--muted); padding:36px; }
   .footer { display:flex; justify-content:space-between; align-items:center; gap:10px; padding:12px 20px; border-top:1px solid var(--border); color:var(--muted); font-size:12px; }
   .footer { flex-wrap:wrap; }
   .pager { display:flex; flex-wrap:wrap; align-items:center; gap:10px; }
   .pager .dd { width:120px; }
+  .pager #pageSelect + .dd { width:84px; }
   tbody tr[data-no] { cursor:pointer; }
   tbody tr[data-no]:hover, tbody tr[data-no]:focus-visible { background:#fbeef4; }
   tbody tr[data-no]:focus-visible { outline:2px solid var(--brand); outline-offset:-2px; }

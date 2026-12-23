@@ -38,7 +38,8 @@ if (editing) {
   EDITABLE.forEach(k => fields[k].value = editing[k] || "");
   statusField().value = editing.status || "";
   $("editInfo").hidden = false;
-  $("editInfo").innerHTML = `No <b>${editing.no}</b> · Unique ID <b>${esc(editing.id)}</b> · ${esc(editing.report)} Report`;
+  $("editInfo").innerHTML = `No <b>${editing.no}</b> · Unique ID <b>${esc(editing.id)}</b> · ${esc(editing.report)} Report`
+    + (editing.dupOf ? ` · Duplicate of No <b>${editing.dupOf}</b>` : "");
 }
 fields.report.addEventListener("change", showFields);
 window.addEventListener("pageshow", showFields);
@@ -60,8 +61,19 @@ function showError(list) {
   window.scrollTo(0, 0);
 }
 
-const NAMES = { orderId:"Order ID", status:"Status", date:"Date", name:"Full Name", phone:"Phone",
+const NAMES = { orderId:"Order ID", status:"Status", date:"Date", email:"Email", name:"Full Name", phone:"Phone",
   address:"Address", state:"State", sku:"SKU Purchase", label:"Label" };
+
+// Rule sama macam upload. Phone mesti betul; field lain yang salah format disimpan kosong,
+// tapi user diberitahu dulu supaya apa yang ditaip tak hilang senyap.
+function checkRecord(r) {
+  const { error, blanked } = validateRecord(r);
+  if (error) { showError([error === "empty" ? "Phone is empty" : "Phone is not valid"]); return false; }
+  // tarikh separuh taip dibaca sebagai kosong
+  if (fields.date.validity.badInput) blanked.push("date");
+  const names = blanked.map(k => NAMES[k] || k).join(", ");
+  return !blanked.length || confirm(`Wrong format, will be saved empty: ${names}. Continue?`);
+}
 
 // Simpan perubahan pada rekod yang sama (tak buat rekod baru)
 function saveEdit() {
@@ -70,8 +82,7 @@ function saveEdit() {
   const changed = [...EDITABLE, statusName].filter(k => now[k].trim() !== initial[k]);
   const r = Object.fromEntries(EDITABLE.map(k => [k, now[k].trim()]));
   r.status = now[statusName].trim();
-  const bad = validateRecord(r, editing.report, NAMES);
-  if (bad.length) return showError(bad);
+  if (!checkRecord(r)) return;
 
   data = load();   // data terkini, kalau tab lain dah ubah
   const rec = data.records.find(x => x.no === editing.no);
@@ -80,9 +91,15 @@ function saveEdit() {
 
   if (r.phone !== rec.phone) {
     const others = data.records.filter(x => x.phone === r.phone && x.no !== rec.no);
-    const founder = rec.report === "Founder" && others.find(x => x.report === "Founder");
+    const founder = rec.report === "Founder" && others.find(x => x.report === "Founder" && !x.dupOf);
     if (founder) return showError([`Phone ${r.phone} already has a Founder record (No ${founder.no}). One phone can only have one Founder record.`]);
     if (others.length && !confirm(`Phone ${r.phone} already belongs to ${others[0].id} (${others.length} record(s)). This record will use that Unique ID. Continue?`)) return;
+  }
+  if (rec.dupOf) {
+    // data dah tak sama dengan rekod asal, jadi bukan duplicate lagi
+    if (rec.report === "Founder" && r.phone === rec.phone) return showError([`This is a duplicate. Edit the original record (No ${rec.dupOf}) instead.`]);
+    if (!confirm(`This record is a duplicate of No ${rec.dupOf}. After this change it is no longer marked Duplicate and will be counted. Continue?`)) return;
+    delete rec.dupOf;
   }
   // hanya field yang user ubah ditulis
   changed.forEach(k => { const key = k === statusName ? "status" : k; rec[key] = r[key]; });
@@ -96,8 +113,6 @@ form.onsubmit = e => {
   e.preventDefault();   // kekal di page ni kalau ada yang salah
   const report = fields.report.value;
   if (!report) return showError(["Report Type is empty"]);
-  // tarikh separuh taip dibaca sebagai kosong, jadi kena tangkap di sini
-  if (fields.date.validity.badInput) return showError(["Date is not a complete date"]);
   if (editing) return saveEdit();
 
   const value = name => fields[name].value.trim();
@@ -107,15 +122,13 @@ form.onsubmit = e => {
   const r = Object.fromEntries(keys.map(k => [k, value(k)]));
   r.status = value(report === "Sales" ? "orderStatus" : "founderStatus");
 
-  const bad = validateRecord(r, report, NAMES);
-  if (bad.length) return showError(bad);
+  if (!checkRecord(r)) return;
 
   data = load();   // data terkini, kalau tab lain dah ubah
   const old = findRecord(data, r, report);
-  if (old) {
+  const changes = old ? changesFor(old, r) : [];
+  if (changes.length) {   // tiada data baru = disimpan sebagai Duplicate, macam upload
     const what = report === "Sales" ? `this order (No ${old.no})` : `this phone's Founder record (No ${old.no})`;
-    const changes = changesFor(old, r, report);
-    if (!changes.length) return showError([`Already saved: ${what}. Nothing was changed.`]);
     const list = changes.map(f => NAMES[f] || f[0].toUpperCase() + f.slice(1)).join(", ");
     if (!confirm(`Already saved: ${what}. Update it? Fields to change: ${list}`)) return;
   }

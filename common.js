@@ -1,10 +1,11 @@
 // Data dan rule yang dikongsi oleh index.html dan add.html
 // ===== SETTING: ubah ikut keperluan =====
-const SOURCES = ["Shopee", "TikTok", "TS001"];
+const SOURCES = ["Shopee", "TikTok", "Facebook"];
 const STATES = ["Johor","Kedah","Kelantan","Melaka","Negeri Sembilan","Pahang","Perak","Perlis","Pulau Pinang",
   "Sabah","Sarawak","Selangor","Terengganu","Kuala Lumpur","Labuan","Putrajaya"];
 const ORDER_STATUSES = ["Completed", "Shipped", "To Ship", "Pending", "Cancelled", "Returned"];
 const LABELS = ["Prospek", "Customer"];
+const SKIP_LABELS = ["No.Include", "Block"];   // baris Founder dengan LABEL ni tak dimasukkan
 const APP_KEY = "salesReportAppUsers";   // { phones:[...], uploadedAt } daripada upload App Users
 const STORE_KEY = "salesReportMockupV3";
 const FLASH_KEY = "salesReportAdded";   // rekod yang baru disimpan di add.html
@@ -43,7 +44,7 @@ const SAMPLE_SALES = [
   sale("DEMO-0001", "Completed", "2026-10-05", "Pelanggan Contoh A", "0123456789", "Shopee", "OPTC",       "Selangor"),
   sale("DEMO-0002", "Completed", "2026-11-12", "Pelanggan Contoh B", "0112233445", "TikTok", "OHSG",       "Johor"),
   sale("DEMO-0003", "Completed", "2026-11-28", "Pelanggan Contoh A", "0123456789", "TikTok", "OPTC, OHSG", "Selangor"),
-  sale("DEMO-0004", "Cancelled", "2026-12-02", "Pelanggan Contoh C", "0198765432", "TS001",  "OPTC",       "Kedah")
+  sale("DEMO-0004", "Cancelled", "2026-12-02", "Pelanggan Contoh C", "0198765432", "Facebook", "OPTC",       "Kedah")
 ];
 const SAMPLE_FOUNDER = [
   { name:"Prospek Contoh D",   phone:"0100000001", label:"Prospek",  date:"2026-12-10", status:"Follow up" },
@@ -61,8 +62,10 @@ function load() {
 }
 // Buang field lama yang dah tak disimpan (harga, remark dan sebagainya) dari browser
 function dropUnused(store) {
-  const keep = new Set([...FIELDS, "no", "report", "id"]);
+  const keep = new Set([...FIELDS, "no", "report", "id", "dupOf"]);
   let dropped = false;
+  // rekod lama: source "TS001" sekarang dipanggil "Facebook"
+  store.records.forEach(r => { if (r.source === "TS001") { r.source = "Facebook"; dropped = true; } });
   store.records.forEach(r => Object.keys(r).forEach(k => {
     if (!keep.has(k)) { delete r[k]; dropped = true; }
   }));
@@ -106,47 +109,87 @@ function indexOf(store, report) {
     const old = noId.get(comboKey(r));
     return byId.get(r.orderId.toLowerCase()) || (r.sku && r.date && old && !old.orderId ? old : undefined);
   };
-  store.records.filter(x => x.report === report).forEach(add);
+  store.records.filter(x => x.report === report && !x.dupOf).forEach(add);   // rekod asal sahaja
   return { add, find };
 }
 const findRecord = (store, r, report) => indexOf(store, report).find(r);
 
-// Field yang akan berubah. Cell kosong tak pernah padam data lama.
-// Sales: status diupdate, field lain cuma diisi kalau masih kosong.
-const changesFor = (old, r, report) => FIELDS.filter(f =>
-  r[f] && r[f] !== old[f] && (report === "Founder" || f === "status" || !old[f]));
+// Data baru dalam r berbanding rekod asal. Cell kosong tak pernah padam data lama,
+// dan Customer tak turun jadi Prospek.
+const changesFor = (old, r) => FIELDS.filter(f =>
+  r[f] && r[f] !== old[f] && !(f === "label" && old.label === "Customer"));
 
 // Tambah atau update rekod. No = primary key, sentiasa naik dan tak diguna semula.
+//  - belum ada                      -> rekod baru
+//  - dah ada, ada data baru         -> update rekod asal
+//  - dah ada, data sama             -> masuk juga, ditanda duplicate (dupOf = No rekod asal)
 function addRecords(store, incoming, report) {
   const index = indexOf(store, report);
-  let added = 0, updated = 0, unchanged = 0, lastNo = 0;
-  for (const input of incoming) {
+  const groups = new Map();   // rekod asal -> { before, isNew }
+
+  // 1. kumpul setiap baris pada rekod asalnya, dan gabungkan data baru
+  const rows = incoming.map(input => {
     const r = Object.fromEntries(FIELDS.map(f => [f, input[f] || ""]));
     let rec = index.find(r);
-    if (!rec) {
-      rec = { ...r, no: store.nextNo++, report };
-      store.records.push(rec);
-      added++;
-    } else {
-      const fields = changesFor(rec, r, report);
-      fields.forEach(f => rec[f] = r[f]);
-      fields.length ? updated++ : unchanged++;
-    }
+    const isNew = !rec;
+    if (isNew) rec = { ...r, report };
+    let group = groups.get(rec);
+    if (!group) groups.set(rec, group = { before:{ ...rec }, isNew, seen:new Set() });
+    changesFor(rec, r).forEach(f => rec[f] = r[f]);
     index.add(rec);
-    lastNo = rec.no;
+    return { r, rec, group };
+  });
+
+  // 2. ikut susunan baris: baru / update / duplicate
+  let added = 0, updated = 0, duplicate = 0, lastNo = 0, lastDup = false;
+  for (const { r, rec, group } of rows) {
+    const key = JSON.stringify(r);
+    lastDup = false;
+    if (!rec.no) {
+      rec.no = store.nextNo++;
+      store.records.push(rec);
+      added++; lastNo = rec.no;
+    } else if ((group.isNew || FIELDS.some(f => rec[f] !== group.before[f]))
+        && changesFor(group.before, r).length && !group.seen.has(key)) {
+      updated++; lastNo = rec.no;
+    } else {
+      // salinan rekod asal
+      const copy = { ...rec, no:store.nextNo++, dupOf:rec.no };
+      store.records.push(copy);
+      duplicate++; lastNo = copy.no; lastDup = true;
+    }
+    group.seen.add(key);
   }
   assignIds(store);
-  return { added, updated, unchanged, lastNo };
+  return { added, updated, duplicate, lastNo, lastDup };
+}
+
+// Delete ikut No. Kalau rekod asal didelete, duplicate yang paling awal jadi rekod asal.
+function removeRecord(store, no) {
+  store.records = store.records.filter(r => r.no !== no);
+  const [first, ...rest] = store.records.filter(r => r.dupOf === no);
+  if (first) {
+    delete first.dupOf;
+    rest.forEach(r => r.dupOf = first.no);
+  }
+  assignIds(store);
 }
 
 const isCompleted = r => r.report === "Sales" && r.status.toLowerCase() === "completed";
 
 // Satu phone = satu Unique ID. OC kalau ada order Completed atau LABEL Customer, selain tu OP.
-// LABEL kosong tak turunkan phone yang dah jadi OC.
+// Rekod Founder (LABEL apa pun) tak turunkan phone yang dah jadi OC.
 // ID yang dah diberi disimpan, jadi tak akan diberi kepada orang lain.
 function assignIds(store) {
-  const buyers = new Set(store.records.filter(r => isCompleted(r) || r.label === "Customer"
-    || (r.report === "Founder" && !r.label && store.ids[r.phone]?.OC)).map(r => r.phone));
+  // duplicate sentiasa salinan rekod asal
+  const byNo = new Map(store.records.map(r => [r.no, r]));
+  for (const r of store.records) {
+    if (!r.dupOf) continue;
+    const original = byNo.get(r.dupOf);
+    if (original) FIELDS.forEach(f => r[f] = original[f]); else delete r.dupOf;
+  }
+  const buyers = new Set(store.records.filter(r => !r.dupOf && (isCompleted(r) || r.label === "Customer"
+    || (r.report === "Founder" && store.ids[r.phone]?.OC))).map(r => r.phone));
   for (const r of store.records) {
     const type = buyers.has(r.phone) ? "OC" : "OP";
     const own = store.ids[r.phone] || (store.ids[r.phone] = {});
@@ -206,33 +249,34 @@ function matchState(text) {
 }
 const matchFrom = (list, text) => list.find(o => o.toLowerCase() === text.toLowerCase());
 
-// Validation sama untuk upload dan add.html. Turut kemaskan nilai dalam r.
-// names = nama field untuk mesej (header Excel atau label form).
-function validateRecord(r, report, names) {
-  const bad = r.phone ? [] : [names.phone + " is empty"];   // phone sahaja wajib
-  if (r.phone) {
+// Rule sama untuk upload dan add.html: hanya phone yang penting. Turut kemaskan nilai dalam r.
+// error = "empty" / "invalid" kalau phone tak boleh dipakai (rekod tak disimpan).
+// blanked = field lain yang formatnya salah, jadi dikosongkan.
+function validateRecord(r) {
+  const blanked = [];
+  const blank = key => { r[key] = ""; blanked.push(key); };
+
+  let error = "";
+  if (!r.phone) error = "empty";
+  else {
     const phone = cleanPhone(r.phone);
-    if (r.phone.includes("*")) bad.push(`${names.phone} is masked (contains *)`);
-    else if (!isPhoneLength(phone)) bad.push(`${names.phone} is not valid`);
+    if (r.phone.includes("*") || !isPhoneLength(phone)) error = "invalid";
     r.phone = phone;
   }
+  if (r.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(r.email)) blank("email");
   if (r.status) r.status = matchFrom(ORDER_STATUSES, r.status) || r.status;
   if (r.state) {
     const state = matchState(r.state);
-    if (state) r.state = state; else bad.push(`unknown ${names.state} "${r.state}"`);
+    if (state) r.state = state; else blank("state");
   }
-  if (r.label) {
-    const label = matchFrom(LABELS, r.label.replace(/^prospect$/i, "Prospek"));
-    if (label) r.label = label; else bad.push(`${names.label} must be Prospek or Customer, not "${r.label}"`);
-  }
+  // label selain Prospek / Customer dianggap kosong
+  if (r.label) r.label = matchFrom(LABELS, r.label.replace(/^prospect$/i, "Prospek")) || "";
   if (r.date) {
     const date = parseOrderDate(r.date);
-    if (!date) bad.push(`${names.date} must be DD/MM/YYYY HH:mm:ss`);
-    r.date = date || "";
+    if (date) r.date = date; else blank("date");
   }
-  return bad;
+  return { error, blanked };
 }
 
-// Dimuat paling akhir, lepas semua rule di atas wujud
 // data = { records, nextNo, nextId:{OC,OP}, ids:{ phone:{OC,OP} } }
 let data = load();
