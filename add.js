@@ -12,34 +12,48 @@ const editNo = Number(new URLSearchParams(location.search).get("no"));
 const editing = editNo ? data.records.find(r => r.no === editNo) : null;
 if (editNo && !editing) location.replace("index.html");   // rekod dah tiada
 
-// Tunjuk field ikut report yang dipilih (belum pilih = field Sales)
+// Tunjuk field ikut report yang dipilih (belum pilih = field Sales Report)
 function showFields() {
-  const report = fields.report.value || "Sales";
-  form.querySelectorAll("[data-for]").forEach(el => el.hidden = el.dataset.for !== report);
-  $("dateLabel").textContent = report === "Sales" ? "Order Date" : "Date";
+  const order = fields.report.value === ORDER_REPORT;
+  form.querySelectorAll("[data-for]").forEach(el => el.hidden = el.dataset.for !== (order ? "order" : "team"));
+  $("dateLabel").textContent = order ? "Order Date" : "Date";
   if (!editing) return;
   // edit: semua field yang boleh diubah ditunjuk; report, Label dan Order ID tak boleh diubah
-  form.querySelectorAll("[data-for='Sales']").forEach(el => el.hidden = false);
+  form.querySelectorAll("[data-for='order']").forEach(el => el.hidden = false);
   $("reportField").hidden = true;
   fields.label.closest("label").hidden = true;
   fields.orderId.closest("label").hidden = true;
-  fields.orderStatus.closest("label").hidden = report !== "Sales";
+  fields.orderStatus.closest("label").hidden = !order;
   $("dateLabel").textContent = "Date";
 }
 
 const EDITABLE = ["name", "phone", "email", "address", "state", "source", "sku", "date"];
-const statusField = () => fields[fields.report.value === "Founder" ? "founderStatus" : "orderStatus"];
+const statusField = () => fields[fields.report.value === ORDER_REPORT ? "orderStatus" : "teamStatus"];
 if (editing) {
   document.title = "Edit data - Sales Data Report";
   $("pageTitle").textContent = "Edit data";
   fields.report.value = editing.report;
   // status dari Excel mungkin tiada dalam senarai
   if (editing.status && !ORDER_STATUSES.includes(editing.status)) fields.orderStatus.add(new Option(editing.status));
+  if (editing.source && !SOURCES.includes(editing.source)) fields.source.add(new Option(editing.source));
   EDITABLE.forEach(k => fields[k].value = editing[k] || "");
   statusField().value = editing.status || "";
-  $("editInfo").hidden = false;
-  $("editInfo").innerHTML = `No <b>${editing.no}</b> · Unique ID <b>${esc(editing.id)}</b> · ${esc(editing.report)} Report`
-    + (editing.dupOf ? ` · Duplicate of No <b>${editing.dupOf}</b>` : "");
+  if (editing.dupOf) {
+    $("editInfo").hidden = false;
+    $("editInfo").innerHTML = `Duplicate of No <b>${editing.dupOf}</b>`;
+  }
+  // maklumat sistem: untuk baca sahaja
+  $("readOnly").hidden = false;
+  $("roNo").value = editing.no;
+  $("roId").value = editing.id;
+  $("roReport").value = editing.report + " Report";
+  $("roOrderId").value = editing.orderId;
+  $("roOrderField").hidden = !editing.orderId;
+  $("roRepeat").value = showRepeat({ repeat:repeatCounts(data.records)[editing.id] });
+  $("roApp").value = "-";
+  checkAppUsers([editing.phone]).then(result => {
+    if (result) $("roApp").value = result.registered.has(editing.phone) ? "Yes" : "No";
+  }).catch(() => {});
 }
 fields.report.addEventListener("change", showFields);
 window.addEventListener("pageshow", showFields);
@@ -91,13 +105,13 @@ function saveEdit() {
 
   if (r.phone !== rec.phone) {
     const others = data.records.filter(x => x.phone === r.phone && x.no !== rec.no);
-    const founder = rec.report === "Founder" && others.find(x => x.report === "Founder" && !x.dupOf);
-    if (founder) return showError([`Phone ${r.phone} already has a Founder record (No ${founder.no}). One phone can only have one Founder record.`]);
+    const taken = rec.report === TEAM_REPORT && others.find(x => x.report === TEAM_REPORT && !x.dupOf);
+    if (taken) return showError([`Phone ${r.phone} already has a ${TEAM_REPORT} Report record (No ${taken.no}). One phone can only have one.`]);
     if (others.length && !confirm(`Phone ${r.phone} already belongs to ${others[0].id} (${others.length} record(s)). This record will use that Unique ID. Continue?`)) return;
   }
   if (rec.dupOf) {
     // data dah tak sama dengan rekod asal, jadi bukan duplicate lagi
-    if (rec.report === "Founder" && r.phone === rec.phone) return showError([`This is a duplicate. Edit the original record (No ${rec.dupOf}) instead.`]);
+    if (rec.report === TEAM_REPORT && r.phone === rec.phone) return showError([`This is a duplicate. Edit the original record (No ${rec.dupOf}) instead.`]);
     if (!confirm(`This record is a duplicate of No ${rec.dupOf}. After this change it is no longer marked Duplicate and will be counted. Continue?`)) return;
     delete rec.dupOf;
   }
@@ -116,11 +130,11 @@ form.onsubmit = e => {
   if (editing) return saveEdit();
 
   const value = name => fields[name].value.trim();
-  const keys = report === "Sales"
+  const keys = report === ORDER_REPORT
     ? ["name", "phone", "email", "address", "state", "source", "sku", "date", "orderId"]
     : ["name", "phone", "label", "date"];
   const r = Object.fromEntries(keys.map(k => [k, value(k)]));
-  r.status = value(report === "Sales" ? "orderStatus" : "founderStatus");
+  r.status = value(report === ORDER_REPORT ? "orderStatus" : "teamStatus");
 
   if (!checkRecord(r)) return;
 
@@ -128,7 +142,7 @@ form.onsubmit = e => {
   const old = findRecord(data, r, report);
   const changes = old ? changesFor(old, r) : [];
   if (changes.length) {   // tiada data baru = disimpan sebagai Duplicate, macam upload
-    const what = report === "Sales" ? `this order (No ${old.no})` : `this phone's Founder record (No ${old.no})`;
+    const what = report === ORDER_REPORT ? `this order (No ${old.no})` : `this phone's ${TEAM_REPORT} Report record (No ${old.no})`;
     const list = changes.map(f => NAMES[f] || f[0].toUpperCase() + f.slice(1)).join(", ");
     if (!confirm(`Already saved: ${what}. Update it? Fields to change: ${list}`)) return;
   }

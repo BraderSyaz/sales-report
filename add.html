@@ -19,6 +19,14 @@
   <form id="addForm" class="card form-card" novalidate>
     <div id="addError" class="msg" role="alert"></div>
     <p id="editInfo" class="edit-info" hidden></p>
+    <div id="readOnly" class="fields read-only" hidden>
+      <label>No <input id="roNo" readonly></label>
+      <label>Unique ID <input id="roId" readonly></label>
+      <label>Report <input id="roReport" readonly></label>
+      <label id="roOrderField">ORDER ID <input id="roOrderId" readonly></label>
+      <label>App Registered <input id="roApp" readonly></label>
+      <label>Repeat <input id="roRepeat" readonly></label>
+    </div>
     <div class="fields">
       <label id="reportField">Report Type
         <select name="report">
@@ -29,16 +37,16 @@
       </label>
       <label>Full Name <input name="name"></label>
       <label>Phone (required) <input name="phone" type="tel" placeholder="0123456789"></label>
-      <label data-for="Sales">Email <input name="email" type="email"></label>
-      <label data-for="Founder">Label <select name="label"></select></label>
-      <label class="wide" data-for="Sales">Address <textarea name="address" rows="2"></textarea></label>
-      <label data-for="Sales">State <select name="state"></select></label>
-      <label data-for="Sales">Source <select name="source"></select></label>
-      <label data-for="Sales">SKU Purchase <input name="sku" placeholder="OPTC, OHSG"></label>
+      <label data-for="order">Email <input name="email" type="email"></label>
+      <label data-for="team">Label <select name="label"></select></label>
+      <label class="wide" data-for="order">Address <textarea name="address" rows="2"></textarea></label>
+      <label data-for="order">State <select name="state"></select></label>
+      <label data-for="order">Source <select name="source"></select></label>
+      <label data-for="order">SKU Purchase <input name="sku" placeholder="OPTC, OHSG"></label>
       <label><span id="dateLabel">Order Date</span> <input name="date" type="date"></label>
-      <label data-for="Sales">Order ID <input name="orderId"></label>
-      <label data-for="Sales">Order Status <select name="orderStatus"></select></label>
-      <label data-for="Founder">Status <input name="founderStatus"></label>
+      <label data-for="order">Order ID <input name="orderId"></label>
+      <label data-for="order">Order Status <select name="orderStatus"></select></label>
+      <label data-for="team">Status <input name="teamStatus"></label>
     </div>
     <div class="buttons">
       <button type="button" id="btnCancel">Cancel</button>

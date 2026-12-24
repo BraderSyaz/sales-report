@@ -19,11 +19,11 @@
       <div class="icon">📊</div>
       <div>
         <h2>Upload your sales data</h2>
-        <p><b>Sales Report</b>: upload your order export (header in row 1) and pick its Source. <b>Founder Report</b>: upload the
-        team sales database, one record per phone. Only the needed columns are read. Only the phone number matters: a row with
+        <p><b>Sales Report</b>: upload the team sales database, one record per phone. <b>Founder Report</b>: upload your
+        order export (header in row 1). Source is read from a SOURCE column if the file has one, otherwise left empty. Only the needed columns are read. Only the phone number matters: a row with
         no or invalid phone is skipped, and any other wrongly formatted value is left empty. A file is rejected only if it has
-        no phone column or cannot be read. Founder LABEL "No.Include" and "Block" are skipped. Unique ID is matched by phone:
-        OC = has a Completed order or is labelled Customer (and stays OC on Founder uploads), otherwise OP. Orders are matched
+        no phone column or cannot be read. Sales Report LABEL "No.Include" and "Block" are skipped. Unique ID is matched by phone:
+        OC = has a Completed order or is labelled Customer (and stays OC on Sales Report uploads), otherwise OP. Orders are matched
         by ORDER ID (without one: phone + SKU + date); a row with nothing new is still added but marked Duplicate and not counted; empty cells never erase saved data. Repeat counts Completed orders only.</p>
       </div>
     </div>
@@ -82,10 +82,10 @@
     </div>
     <div class="table-wrap">
       <table>
+        <colgroup><col class="narrow"><col><col><col><col><col><col class="narrow"></colgroup>
         <thead>
           <tr>
-            <th>No</th><th>Unique ID</th><th>Full Name</th><th>Phone</th><th>Email</th><th>Address</th><th>State</th>
-            <th>Source</th><th>SKU Purchase</th><th>Date</th><th>Status</th><th>App Registered</th><th>Repeat</th><th></th>
+            <th>No</th><th>Unique ID</th><th>Full Name</th><th>Phone</th><th>App Registered</th><th>Repeat</th><th></th>
           </tr>
         </thead>
         <tbody id="tbody"></tbody>
@@ -106,7 +106,7 @@
         <span id="pageInfo"></span>
         <button id="btnNext">Next ›</button>
       </div>
-      <button id="btnReset">Reset sample data</button>
+      <button id="btnReset">Delete all data</button>
     </div>
   </div>
 </div>
@@ -116,6 +116,18 @@
     <h2 id="dialogTitle">Choose report</h2>
     <div class="choices" id="dialogChoices"></div>
     <button value="">Cancel</button>
+  </form>
+</dialog>
+
+<dialog id="deleteDialog">
+  <form method="dialog">
+    <h2>Delete all data?</h2>
+    <p id="deleteInfo"></p>
+    <label class="check"><input type="checkbox" id="resetNumbers"> Reset numbering to 1 (No, OC, OP)</label>
+    <div class="choices">
+      <button value="delete" class="danger">Delete</button>
+      <button value="" autofocus>Cancel</button>
+    </div>
   </form>
 </dialog>
 

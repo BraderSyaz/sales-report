@@ -5,7 +5,10 @@ const STATES = ["Johor","Kedah","Kelantan","Melaka","Negeri Sembilan","Pahang","
   "Sabah","Sarawak","Selangor","Terengganu","Kuala Lumpur","Labuan","Putrajaya"];
 const ORDER_STATUSES = ["Completed", "Shipped", "To Ship", "Pending", "Cancelled", "Returned"];
 const LABELS = ["Prospek", "Customer"];
-const SKIP_LABELS = ["No.Include", "Block"];   // baris Founder dengan LABEL ni tak dimasukkan
+const SKIP_LABELS = ["No.Include", "Block"];   // baris team sale dengan LABEL ni tak dimasukkan
+// Nama report ikut jenis data. Semua rule rujuk constant ni, bukan nama report terus.
+const TEAM_REPORT = "Sales";      // database team sale: satu rekod satu phone
+const ORDER_REPORT = "Founder";   // export order: satu rekod satu order
 const APP_KEY = "salesReportAppUsers";   // { phones:[...], uploadedAt } daripada upload App Users
 const STORE_KEY = "salesReportMockupV3";
 const FLASH_KEY = "salesReportAdded";   // rekod yang baru disimpan di add.html
@@ -14,7 +17,7 @@ const SIZE_KEY = "salesReportPageSize";
 
 // Column yang dibaca dari fail Excel. Column lain tak dibaca langsung.
 // title = nama header sebenar (susunan bebas), key = nama dalam system.
-const SALES_COLUMNS = [
+const ORDER_COLUMNS = [
   { key:"orderId", title:"ORDER ID",           width:22 },
   { key:"status",  title:"ORDER STATUS",       width:16 },
   { key:"date",    title:"ORDER DATE",         width:22 },
@@ -23,42 +26,39 @@ const SALES_COLUMNS = [
   { key:"email",   title:"CUSTOMER EMAIL",     width:28 },
   { key:"address", title:"CUSTOMER ADDRESS",   width:40 },
   { key:"state",   title:"CUSTOMER STATE",     width:20 },
-  { key:"product", title:"QUANTITY X PRODUCT", width:40 }
+  { key:"product", title:"QUANTITY X PRODUCT", width:40 },
+  { key:"source",  title:"SOURCE",             width:14 }
 ];
-const FOUNDER_COLUMNS = [
+const TEAM_COLUMNS = [
   { key:"day",     title:"DATE",               width:14 },
   { key:"name",    title:"NAME",               width:28 },
   { key:"phone",   title:"PHONE NO",           width:18, required:true },
   { key:"label",   title:"LABEL",              width:12 },
-  { key:"status",  title:"STATUS",             width:16 }
+  { key:"status",  title:"STATUS",             width:16 },
+  { key:"source",  title:"SOURCE",             width:14 }
 ];
 // Dibaca hanya untuk bina tarikh bila DATE cuma nombor hari (1-31). Tak disimpan.
 const DATE_PARTS = [{ key:"year", title:"YEAR" }, { key:"month", title:"MONTH" }];
 // Semua field satu rekod (field yang tak berkenaan disimpan sebagai "")
 const FIELDS = ["orderId","status","date","name","phone","email","address","state","source","sku","label"];
 
-// ===== Data contoh (rekaan sahaja, jangan letak data customer sebenar) =====
-const sale = (orderId, status, date, name, phone, source, sku, state) =>
-  ({ orderId, status, date, name, phone, source, sku, state, address:"1, Jalan Contoh", email:"" });
-const SAMPLE_SALES = [
-  sale("DEMO-0001", "Completed", "2026-10-05", "Pelanggan Contoh A", "0123456789", "Shopee", "OPTC",       "Selangor"),
-  sale("DEMO-0002", "Completed", "2026-11-12", "Pelanggan Contoh B", "0112233445", "TikTok", "OHSG",       "Johor"),
-  sale("DEMO-0003", "Completed", "2026-11-28", "Pelanggan Contoh A", "0123456789", "TikTok", "OPTC, OHSG", "Selangor"),
-  sale("DEMO-0004", "Cancelled", "2026-12-02", "Pelanggan Contoh C", "0198765432", "Facebook", "OPTC",       "Kedah")
-];
-const SAMPLE_FOUNDER = [
-  { name:"Prospek Contoh D",   phone:"0100000001", label:"Prospek",  date:"2026-12-10", status:"Follow up" },
-  { name:"Pelanggan Contoh C", phone:"0198765432", label:"Customer", date:"2026-12-12" }
-];
-
 const $ = id => document.getElementById(id);
 
 function load() {
   try {
     const saved = JSON.parse(localStorage.getItem(STORE_KEY));
-    if (saved && Array.isArray(saved.records)) return dropUnused(saved);
+    if (saved && Array.isArray(saved.records)) return dropUnused(swapReports(saved));
   } catch (e) {}
-  return sampleData();
+  return emptyData();
+}
+// Data lama guna nama report terbalik: tukar label sekali sahaja (ditanda "swapped"), data kekal
+function swapReports(store) {
+  if (store.swapped) return store;
+  const other = { Sales:"Founder", Founder:"Sales" };
+  store.records.forEach(r => r.report = other[r.report] || r.report);
+  store.swapped = true;
+  try { localStorage.setItem(STORE_KEY, JSON.stringify(store)); } catch (e) {}
+  return store;
 }
 // Buang field lama yang dah tak disimpan (harga, remark dan sebagainya) dari browser
 function dropUnused(store) {
@@ -83,27 +83,24 @@ function commit() {
 }
 const SAVE_FAILED = "Could not save: browser storage is full or blocked. Nothing was changed.";
 
-function sampleData(nextNo = 1) {
-  const fresh = { records:[], nextNo, nextId:{ OC:1, OP:1 }, ids:{} };
-  addRecords(fresh, SAMPLE_SALES, "Sales");
-  addRecords(fresh, SAMPLE_FOUNDER, "Founder");
-  return fresh;
+function emptyData(nextNo = 1) {
+  return { records:[], nextNo, nextId:{ OC:1, OP:1 }, ids:{}, swapped:true };
 }
 
 // ===== Cari rekod sedia ada =====
-// Founder: ikut phone. Sales: ikut ORDER ID; kalau tiada ORDER ID, ikut phone + SKU + tarikh.
+// Team sale: ikut phone. Order: ikut ORDER ID; kalau tiada ORDER ID, ikut phone + SKU + tarikh.
 const comboKey = r => [r.phone, r.sku.toLowerCase(), r.date].join("|");
 function indexOf(store, report) {
   const byPhone = new Map(), byId = new Map(), byCombo = new Map(), noId = new Map();
   const put = (map, key, rec) => { if (!map.has(key)) map.set(key, rec); };
   const add = rec => {
-    if (report === "Founder") return put(byPhone, rec.phone, rec);
+    if (report === TEAM_REPORT) return put(byPhone, rec.phone, rec);
     put(byCombo, comboKey(rec), rec);
     if (rec.orderId) put(byId, rec.orderId.toLowerCase(), rec);
     else put(noId, comboKey(rec), rec);
   };
   const find = r => {
-    if (report === "Founder") return byPhone.get(r.phone);
+    if (report === TEAM_REPORT) return byPhone.get(r.phone);
     if (!r.orderId) return byCombo.get(comboKey(r));
     // order yang dulu disimpan tanpa ORDER ID (contoh: key in manual)
     const old = noId.get(comboKey(r));
@@ -175,10 +172,18 @@ function removeRecord(store, no) {
   assignIds(store);
 }
 
-const isCompleted = r => r.report === "Sales" && r.status.toLowerCase() === "completed";
+const isCompleted = r => r.report === ORDER_REPORT && r.status.toLowerCase() === "completed";
+
+// Repeat = bilangan order Completed bagi setiap Unique ID (duplicate tak dikira)
+function repeatCounts(records) {
+  const times = {};
+  records.forEach(r => { if (!r.dupOf && isCompleted(r)) times[r.id] = (times[r.id] || 0) + 1; });
+  return times;
+}
+const showRepeat = r => r.repeat ? r.repeat + "x" : "-";
 
 // Satu phone = satu Unique ID. OC kalau ada order Completed atau LABEL Customer, selain tu OP.
-// Rekod Founder (LABEL apa pun) tak turunkan phone yang dah jadi OC.
+// Rekod team sale (LABEL apa pun) tak turunkan phone yang dah jadi OC.
 // ID yang dah diberi disimpan, jadi tak akan diberi kepada orang lain.
 function assignIds(store) {
   // duplicate sentiasa salinan rekod asal
@@ -189,7 +194,7 @@ function assignIds(store) {
     if (original) FIELDS.forEach(f => r[f] = original[f]); else delete r.dupOf;
   }
   const buyers = new Set(store.records.filter(r => !r.dupOf && (isCompleted(r) || r.label === "Customer"
-    || (r.report === "Founder" && store.ids[r.phone]?.OC))).map(r => r.phone));
+    || (r.report === TEAM_REPORT && store.ids[r.phone]?.OC))).map(r => r.phone));
   for (const r of store.records) {
     const type = buyers.has(r.phone) ? "OC" : "OP";
     const own = store.ids[r.phone] || (store.ids[r.phone] = {});
@@ -265,6 +270,7 @@ function validateRecord(r) {
   }
   if (r.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(r.email)) blank("email");
   if (r.status) r.status = matchFrom(ORDER_STATUSES, r.status) || r.status;
+  if (r.source) r.source = matchFrom(SOURCES, r.source) || r.source;
   if (r.state) {
     const state = matchState(r.state);
     if (state) r.state = state; else blank("state");

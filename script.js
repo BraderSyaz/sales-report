@@ -15,8 +15,7 @@ function recheckApp() { appAsked = null; render(); }
 
 // ===== Auto detect: App Registered & Repeat =====
 function withSystemFields() {
-  const times = {};
-  data.records.forEach(r => { if (!r.dupOf && isCompleted(r)) times[r.id] = (times[r.id] || 0) + 1; });   // order Completed sahaja
+  const times = repeatCounts(data.records);
   return data.records.map(r => ({ ...r, type: r.id.slice(0, 2), app: appInfo ? (appInfo.registered.has(r.phone) ? "Yes" : "No") : "", repeat: times[r.id] || 0 }));
 }
 
@@ -42,17 +41,20 @@ function filtered() {
 }
 
 const showDate = iso => iso.split("-").reverse().join("/");
-const showRepeat = r => r.repeat ? r.repeat + "x" : "-";
 
-// Senarai status ikut data yang ada
-function renderStatusOptions() {
-  const found = new Map(data.records.filter(r => r.status).map(r => [r.status.toLowerCase(), r.status]));
-  const html = `<option value="">Status: All</option>` + [...found.values()].sort().map(v => `<option>${esc(v)}</option>`).join("");
-  const select = $("fStatus");
+// Senarai status dan source ikut data yang ada (source tetap ada pilihan asal)
+function fillFilter(id, label, values) {
+  const found = new Map(values.filter(Boolean).map(v => [v.toLowerCase(), v]));
+  const html = `<option value="">${label}: All</option>` + [...found.values()].sort().map(v => `<option>${esc(v)}</option>`).join("");
+  const select = $(id);
   if (select.dataset.html === html) return;
   const current = select.value;
   select.innerHTML = select.dataset.html = html;
   select.value = found.get(current.toLowerCase()) || "";
+}
+function renderDataOptions() {
+  fillFilter("fStatus", "Status", data.records.map(r => r.status));
+  fillFilter("fSource", "Source", [...SOURCES, ...data.records.map(r => r.source)]);
 }
 
 let page = 1;
@@ -60,7 +62,7 @@ const pageSize = () => Number($("pageSize").value) || 10;
 
 function render() {
   syncAppStatus();
-  renderStatusOptions();
+  renderDataOptions();
   const rows = filtered();
   const pages = Math.max(1, Math.ceil(rows.length / pageSize()));
   page = Math.min(Math.max(page, 1), pages);
@@ -73,17 +75,10 @@ function render() {
       <td><b>${esc(r.id)}</b>${r.dupOf ? ` <span class="badge dup" title="Duplicate of No ${r.dupOf}">Duplicate</span>` : ""}</td>
       <td>${text(r.name)}</td>
       <td><a class="wa" href="${esc(waLink(r.phone))}" target="_blank" rel="noopener" title="Chat on WhatsApp">${esc(r.phone)}</a></td>
-      <td>${text(r.email)}</td>
-      <td class="address">${text(r.address)}</td>
-      <td>${text(r.state)}</td>
-      <td>${text(r.source)}</td>
-      <td>${text(r.sku)}</td>
-      <td>${showDate(r.date) || "-"}</td>
-      <td>${text(r.status)}</td>
       <td>${r.app ? `<span class="badge ${r.app === "Yes" ? "yes" : "no"}">${r.app === "Yes" ? "✓ Yes" : "No"}</span>` : "-"}</td>
       <td><span class="badge ${r.repeat > 1 ? "rep" : "no"}">${showRepeat(r)}</span></td>
       <td><button class="del" title="Delete" data-no="${r.no}">✕</button></td>
-    </tr>`).join("") : `<tr><td colspan="14" class="empty">No records found</td></tr>`;
+    </tr>`).join("") : `<tr><td colspan="7" class="empty">No records found</td></tr>`;
 
   // Kad ringkasan ikut filter yang dipilih (semua page)
   const unique = [...new Map(rows.filter(r => !r.dupOf).map(r => [r.id, r])).values()];   // duplicate tak dikira
@@ -129,15 +124,15 @@ function styleHeader(ws, rowNo = 1) {
 // ===== Download template kosong =====
 const TEMPLATE_ROWS = 500;
 async function downloadTemplate(report) {
-  const columns = report === "Sales" ? SALES_COLUMNS : FOUNDER_COLUMNS;
-  const headerRow = report === "Sales" ? 1 : 3;   // sama macam fail sebenar
+  const columns = report === ORDER_REPORT ? ORDER_COLUMNS : TEAM_COLUMNS;
+  const headerRow = report === ORDER_REPORT ? 1 : 3;   // sama macam fail sebenar
   const wb = new ExcelJS.Workbook();
   const ws = wb.addWorksheet(report);
   columns.forEach((c, i) => {
     ws.getColumn(i + 1).width = c.width;
     ws.getCell(headerRow, i + 1).value = c.title;
   });
-  if (report === "Founder") ws.getCell("A1").value = "DATABASE TEAM SALE";
+  if (report === TEAM_REPORT) ws.getCell("A1").value = "DATABASE TEAM SALE";
   styleHeader(ws, headerRow);
 
   const first = headerRow + 1, last = headerRow + TEMPLATE_ROWS;
@@ -146,7 +141,7 @@ async function downloadTemplate(report) {
     const column = ws.getColumn(i + 1), letter = column.letter;
     // teks, supaya 0 depan phone dan ORDER ID panjang tak rosak
     if (["orderId", "phone", "date"].includes(col.key)) column.numFmt = "@";
-    const list = col.key === "label" ? [...LABELS, ...SKIP_LABELS] : col.key === "state" ? STATES : null;
+    const list = { label:[...LABELS, ...SKIP_LABELS], state:STATES, source:SOURCES }[col.key];
     if (list) {
       for (let row = first; row <= last; row++) {
         ws.getCell(letter + row).dataValidation = {
@@ -203,16 +198,16 @@ const listTally = tally => Object.entries(tally).map(([reason, n]) => `${reason}
 const PHONE_REASONS = { empty:"no phone", invalid:"invalid phone" };
 const FIELD_NAMES = { date:"Date", state:"State", email:"Email", sku:"SKU", orderId:"Order ID" };
 
-function parseSales(wb, source) {
+function parseOrders(wb) {
   const ws = wb.worksheets[0];
   const header = headerMap(ws.getRow(1));
-  const missing = SALES_COLUMNS.filter(c => c.required && !header[c.title]).map(c => c.title);
+  const missing = ORDER_COLUMNS.filter(c => c.required && !header[c.title]).map(c => c.title);
   if (missing.length) return { fatal:`Missing column(s) in row 1: ${missing.join(", ")}` };
 
   const incoming = [], skipped = {}, blanked = {};
   ws.eachRow((row, n) => {
     if (n === 1) return;
-    const { r, value } = readRow(row, header, SALES_COLUMNS);
+    const { r, value } = readRow(row, header, ORDER_COLUMNS);
     if (Object.values(r).every(v => !v)) return;   // row kosong diabaikan
 
     r.sku = skuFrom(r.product);
@@ -222,15 +217,14 @@ function parseSales(wb, source) {
     // nombor terlalu panjang dah hilang digit dalam Excel, jadi ORDER ID tu tak boleh dipercayai
     if (typeof value.orderId === "number" && !Number.isSafeInteger(value.orderId)) { r.orderId = ""; check.blanked.push("orderId"); }
     check.blanked.forEach(k => count(blanked, FIELD_NAMES[k]));
-    r.source = source;
     incoming.push(r);
   });
   return { incoming, skipped, blanked, notes:[] };
 }
 
 const MONTHS = { jan:1, feb:2, mac:3, mar:3, apr:4, mei:5, may:5, jun:6, jul:7, ogo:8, aug:8, sep:9, okt:10, oct:10, nov:11, dis:12, dec:12 };
-// Tarikh Founder: DATE boleh jadi tarikh penuh, atau hari (1-31) digabung dengan YEAR dan MONTH
-function founderDate(r, value) {
+// Tarikh team sale: DATE boleh jadi tarikh penuh, atau hari (1-31) digabung dengan YEAR dan MONTH
+function teamDate(r, value) {
   if (value.day instanceof Date) return r.day;
   if (!r.day) return "";
   const full = parseOrderDate(r.day);
@@ -240,7 +234,7 @@ function founderDate(r, value) {
   return parseDate(`${r.year}-${month}-${r.day}`);
 }
 
-function parseFounder(wb) {
+function parseTeam(wb) {
   // cari sheet dan baris header yang ada "PHONE NO"
   const found = [];
   wb.worksheets.forEach(ws => {
@@ -256,13 +250,13 @@ function parseFounder(wb) {
   const incoming = [];
   ws.eachRow((row, n) => {
     if (n <= headerRow) return;
-    const { r, value } = readRow(row, header, [...FOUNDER_COLUMNS, ...DATE_PARTS]);
+    const { r, value } = readRow(row, header, [...TEAM_COLUMNS, ...DATE_PARTS]);
     // row yang cuma ada nombor / tarikh dikira kosong
     if (["name", "phone", "label", "status"].every(k => !r[k])) return;
 
     const excluded = SKIP_LABELS.find(l => l.toLowerCase() === r.label.toLowerCase());
     if (excluded) return count(skipped, excluded);
-    const date = founderDate(r, value);
+    const date = teamDate(r, value);
     r.date = date || "";
     const check = validateRecord(r);
     if (check.error) return count(skipped, PHONE_REASONS[check.error]);
@@ -275,10 +269,10 @@ function parseFounder(wb) {
   return { incoming, skipped, blanked, notes };
 }
 
-async function uploadFile(file, report, source) {
+async function uploadFile(file, report) {
   const wb = new ExcelJS.Workbook();
   await wb.xlsx.load(await file.arrayBuffer());
-  const { fatal, incoming, skipped, blanked, notes } = report === "Sales" ? parseSales(wb, source) : parseFounder(wb);
+  const { fatal, incoming, skipped, blanked, notes } = report === ORDER_REPORT ? parseOrders(wb) : parseTeam(wb);
 
   if (fatal) return message("err", `Upload rejected. ${esc(fatal)}.`);
   const skippedTotal = Object.values(skipped).reduce((sum, n) => sum + n, 0);
@@ -313,7 +307,6 @@ async function exportReport() {
 
 // ===== Event =====
 const options = (label, list) => `<option value="">${label}: All</option>` + list.map(v => `<option>${v}</option>`).join("");
-$("fSource").innerHTML = options("Source", SOURCES);
 $("fState").innerHTML = options("State", STATES);
 
 const needExcel = fn => async () => {
@@ -330,7 +323,7 @@ function choose(title, options) {
   return new Promise(done => dialog.addEventListener("close", () => done(dialog.returnValue), { once:true }));
 }
 const chooseReport = title => choose(title, [["Sales", "Sales Report"], ["Founder", "Founder Report"]]);
-let uploadReport = "", uploadSource = "";
+let uploadReport = "";
 $("btnAdd").onclick = () => location.href = "add.html";
 $("btnTemplate").onclick = async () => {
   const report = await chooseReport("Download template for which report?");
@@ -340,18 +333,13 @@ $("btnExport").onclick = needExcel(exportReport);
 $("btnUpload").onclick = async () => {
   uploadReport = await choose("What do you want to upload?", [["Sales", "Sales Report"], ["Founder", "Founder Report"]]);
   if (!uploadReport) return;
-  uploadSource = "";
-  if (uploadReport === "Sales") {
-    uploadSource = await choose("Which source is this file from?", SOURCES.map(s => [s, s]));
-    if (!uploadSource) return;
-  }
   $("fileInput").click();
 };
 $("fileInput").onchange = async e => {
   const file = e.target.files[0];
   if (!file) return;
   try {
-    await needExcel(() => uploadFile(file, uploadReport, uploadSource))();
+    await needExcel(() => uploadFile(file, uploadReport))();
   }
   catch (err) { message("err", "Could not read this file. Make sure it is a valid file."); }
   e.target.value = "";
@@ -393,8 +381,26 @@ const refresh = () => { data = load(); render(); };
 window.addEventListener("pageshow", e => { if (e.persisted) refresh(); });
 window.addEventListener("storage", e => { if (e.key === STORE_KEY) refresh(); if (e.key === APP_KEY) recheckApp(); });
 $("btnReset").onclick = () => {
-  if (!confirm("Delete all data (including the app user list) and restore the sample data?")) return;
-  data = sampleData(data.nextNo);   // No lama tak diguna semula
+  data = load();
+  const n = data.records.length;
+  $("deleteInfo").textContent = `${n} record${n === 1 ? "" : "s"} and the app user list will be deleted. This cannot be undone.`;
+  $("resetNumbers").checked = false;
+  $("deleteDialog").returnValue = "";   // Esc tak ubah returnValue, jadi kosongkan dulu
+  $("deleteDialog").showModal();
+};
+// klik luar pop-up = Cancel (padding dalam pop-up tak dikira luar)
+$("deleteDialog").onclick = e => {
+  if (e.target !== e.currentTarget) return;
+  const box = e.currentTarget.getBoundingClientRect();
+  if (e.clientX < box.left || e.clientX > box.right || e.clientY < box.top || e.clientY > box.bottom) e.currentTarget.close("");
+};
+$("deleteDialog").onclose = () => {
+  if ($("deleteDialog").returnValue !== "delete") return;
+  data = load();
+  const { nextNo, nextId } = data;
+  data = emptyData();
+  // tak reset: No, OC dan OP sambung dari yang terakhir
+  if (!$("resetNumbers").checked) Object.assign(data, { nextNo, nextId });
   localStorage.removeItem(APP_KEY);
   appAsked = null;
   if (commit()) $("msg").className = "msg";
@@ -414,7 +420,7 @@ function restoreView() {
   let view = null;
   try { view = JSON.parse(sessionStorage.getItem(VIEW_KEY)); sessionStorage.removeItem(VIEW_KEY); } catch (e) {}
   if (!view) return;
-  renderStatusOptions();   // pilihan status kena wujud dulu
+  renderDataOptions();   // pilihan status dan source kena wujud dulu
   FILTERS.forEach(id => $(id).value = view.filters[id] || "");
   page = view.page;
 }

@@ -16,6 +16,9 @@
 .fields input, .fields select, .fields textarea { width:100%; min-width:0; color:var(--text); }
 .fields input { height:var(--ctl-h); }
 .fields textarea { font:inherit; font-size:13px; padding:8px 10px; border:1px solid var(--border); border-radius:9px; resize:vertical; }
+.fields.read-only { margin-bottom:16px; padding-bottom:16px; border-bottom:1px solid var(--border); }
+.fields.read-only[hidden] { display:none; }
+.fields input[readonly] { background:var(--bg); color:var(--muted); }
 .buttons { display:flex; justify-content:flex-end; gap:8px; margin-top:auto; padding-top:20px; }
 
 @media (max-width:899.98px) {
